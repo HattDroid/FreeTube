@@ -104,6 +104,12 @@ RedirectTube, doesn’t automatically open YouTube links in FreeTube (although t
 
 * Flatpak on Flathub: [Download](https://flathub.org/apps/details/io.freetubeapp.FreeTube) and [Source Code](https://github.com/flathub/io.freetubeapp.FreeTube)
 
+#### Portable Mode
+Create an empty file called `portable.txt` next to the FreeTube executable (next to `FreeTube.app` on macOS, or next to the `.AppImage` file). FreeTube will then store its settings, history, playlists, subscriptions and cache in a `data` folder in the same location.
+
+> [!NOTE]
+> In portable mode FreeTube does not register itself as the handler for `freetube://` links, as that would change settings outside of the portable folder.
+
 #### Automated Builds (Nightly / Weekly)
 > [!WARNING]
 > Use these builds at your own risk. These are pre-release versions and are only intended for people that want to test changes early and are willing to accept that things could break from one build to another. 

@@ -7,6 +7,9 @@ import {
 import path from 'path'
 import cp from 'child_process'
 
+// Must be imported before the datastores, as it changes the userData path in portable mode
+import { isPortable } from './portable'
+
 import {
   IpcChannels,
   DBActions,
@@ -275,7 +278,8 @@ function runApp() {
     },
   })
 
-  if (process.platform === 'win32') {
+  // Windows stores the tasks in the user's profile, so skip them in portable mode
+  if (process.platform === 'win32' && !isPortable) {
     app.setUserTasks([
       {
         program: process.execPath,
@@ -322,17 +326,20 @@ function runApp() {
 
   const PLAYER_CACHE_PATH = `${userDataPath}/player_cache`
 
-  // See: https://stackoverflow.com/questions/45570589/electron-protocol-handler-not-working-on-windows
-  // remove so we can register each time as we run the app.
-  app.removeAsDefaultProtocolClient('freetube')
+  // Registering the protocol writes to the registry or the user's config folder, so skip it in portable mode
+  if (!isPortable) {
+    // See: https://stackoverflow.com/questions/45570589/electron-protocol-handler-not-working-on-windows
+    // remove so we can register each time as we run the app.
+    app.removeAsDefaultProtocolClient('freetube')
 
-  // If we are running a non-packaged version of the app && on windows
-  if (process.env.NODE_ENV === 'development' && process.platform === 'win32') {
-    // Set the path of electron.exe and your app.
-    // These two additional parameters are only available on windows.
-    app.setAsDefaultProtocolClient('freetube', process.execPath, [path.resolve(process.argv[1])])
-  } else {
-    app.setAsDefaultProtocolClient('freetube')
+    // If we are running a non-packaged version of the app && on windows
+    if (process.env.NODE_ENV === 'development' && process.platform === 'win32') {
+      // Set the path of electron.exe and your app.
+      // These two additional parameters are only available on windows.
+      app.setAsDefaultProtocolClient('freetube', process.execPath, [path.resolve(process.argv[1])])
+    } else {
+      app.setAsDefaultProtocolClient('freetube')
+    }
   }
 
   if (process.env.NODE_ENV !== 'development') {
