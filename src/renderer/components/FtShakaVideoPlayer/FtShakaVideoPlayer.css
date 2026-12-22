@@ -217,6 +217,11 @@
   display: none;
 }
 
+/* touch gestures are handled in touchZoom.js */
+.ftVideoPlayer:fullscreen {
+  touch-action: none;
+}
+
 .fullWindow {
   position: absolute !important;
   max-width: initial !important;
