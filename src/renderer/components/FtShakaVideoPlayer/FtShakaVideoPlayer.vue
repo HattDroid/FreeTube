@@ -168,6 +168,7 @@ import {
 } from '../../helpers/utils.js'
 import { MANIFEST_TYPE_SABR } from '../../helpers/player/SabrManifestParser.js'
 import { setupSabrScheme } from '../../helpers/player/SabrSchemePlugin.js'
+import { setupTouchZoom } from '../../helpers/player/touchZoom.js'
 
 const props = defineProps({
   format: {
@@ -2693,6 +2694,17 @@ function fullscreenChangeHandler() {
   nextTick(showOverlayControls)
 }
 
+/** @type {(() => void) | null} */
+let cleanUpTouchZoom = null
+
+function handleTouchZoomEnd() {
+  // shaka-player doesn't see the end of the gesture, so let its listener on the container know,
+  // to make sure that visible controls get hidden again
+  if (ui?.getControls()?.isOpaque()) {
+    container.value.dispatchEvent(new Event('touchend'))
+  }
+}
+
 window.addEventListener('online', onlineHandler)
 window.addEventListener('offline', offlineHandler)
 
@@ -2796,6 +2808,9 @@ onMounted(async () => {
   document.removeEventListener('keydown', keyboardShortcutHandler)
   document.addEventListener('keydown', keyboardShortcutHandler)
   document.addEventListener('fullscreenchange', fullscreenChangeHandler)
+
+  // dragging already moves the camera in VR videos
+  cleanUpTouchZoom = setupTouchZoom(container.value, videoElement, () => !useVrMode.value, handleTouchZoomEnd)
 
   player.addEventListener('loading', () => {
     hasLoaded.value = false
@@ -3204,6 +3219,9 @@ onBeforeUnmount(() => {
 
   document.removeEventListener('keydown', keyboardShortcutHandler)
   document.removeEventListener('fullscreenchange', fullscreenChangeHandler)
+
+  cleanUpTouchZoom?.()
+  cleanUpTouchZoom = null
 
   if (containerResizeObserver) {
     containerResizeObserver.disconnect()
