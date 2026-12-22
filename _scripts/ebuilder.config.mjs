@@ -133,6 +133,8 @@ export default {
   win: {
     icon: '_icons/icon.ico',
     target: ['nsis', 'zip', '7z', 'portable'],
+    // placed next to FreeTube.exe
+    extraFiles: ['import-from-freetube.bat'],
   },
   nsis: {
     allowToChangeInstallationDirectory: true,
