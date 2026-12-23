@@ -1,4 +1,4 @@
-const MAX_SCALE = 5
+const MAX_SCALE = 8
 
 // Zoom levels below this snap back to the original size when the fingers are lifted
 const SNAP_SCALE = 1.05
@@ -6,9 +6,11 @@ const SNAP_SCALE = 1.05
 // Distance in pixels that a finger has to move before a tap turns into a pan
 const PAN_THRESHOLD = 10
 
-// The browser animates between touch events, which hides late ones and touch screens that are slower than the display.
-// Has to be short, so that the video doesn't visibly lag behind the fingers
-const SMOOTHING = 'transform 50ms linear'
+// On Windows, Chromium puts videos in a hardware overlay, which is as large as the whole zoomed picture
+// (15360x8640 for 8x on a 1080p screen) and gets recreated every time the zoom level changes.
+// It only does that for videos that aren't rotated, so rotate it by an invisible amount (less than a pixel).
+// The video is then drawn like the rest of the page, where only the visible part has to be rendered.
+const DISABLE_OVERLAY = 'rotate(0.00001rad)'
 
 /**
  * Adds pinch to zoom and drag to pan to the video while the player is in full screen.
@@ -73,7 +75,7 @@ export function setupTouchZoom(container, video, isAllowed, onGestureEnd) {
     x = clamp(x, Math.max(0, (pictureWidth * scale - width) / 2))
     y = clamp(y, Math.max(0, (pictureHeight * scale - height) / 2))
 
-    video.style.transform = `translate(${x}px, ${y}px) scale(${scale})`
+    video.style.transform = `translate(${x}px, ${y}px) scale(${scale}) ${DISABLE_OVERLAY}`
   }
 
   /**
@@ -227,7 +229,6 @@ export function setupTouchZoom(container, video, isAllowed, onGestureEnd) {
     tracking = false
     active = false
     scale = 1
-    video.style.transition = ''
     applyTransform()
 
     // Only listen in full screen, so that there is no cost and no effect on page scrolling otherwise
@@ -240,7 +241,6 @@ export function setupTouchZoom(container, video, isAllowed, onGestureEnd) {
       container.addEventListener('touchend', handleTouchEnd, options)
       container.addEventListener('touchcancel', handleTouchEnd, options)
       window.addEventListener('resize', handleResize)
-      video.style.transition = SMOOTHING
     }
   }
 
