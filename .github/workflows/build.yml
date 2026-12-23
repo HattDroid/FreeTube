@@ -67,6 +67,7 @@ jobs:
     needs: check
     if: needs.check.outputs.needed == 'true'
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { runtime: windows-x64, os: windows-latest, arch: x64 }
