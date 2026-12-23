@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FreeTube with portable mode and touch zoom</title>
+<meta name="description" content="Unofficial FreeTube builds with two added features: portable mode and pinch to zoom in full screen.">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f7f5f2, #17181b);
+  --panel: light-dark(#fff, #202226);
+  --text: light-dark(#1d1e21, #eceae6);
+  --soft: light-dark(#5c5d62, #a9a8a5);
+  --line: light-dark(#dcd8d1, #35373d);
+  --accent: light-dark(#c4262e, #ff7a7a);
+  --button: #c4262e;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.55 system-ui, sans-serif;
+}
+main { max-width: 860px; margin: 0 auto; padding: 56px 20px 72px; }
+h1 { font-size: clamp(2rem, 6vw, 3rem); line-height: 1.1; letter-spacing: -0.02em; margin: 0 0 12px; text-wrap: balance; }
+h2 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 4px; }
+h3 { font-size: 1.15rem; margin: 0 0 6px; }
+p { margin: 0 0 12px; }
+a { color: var(--accent); }
+a:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+code { font-size: 0.92em; }
+.soft { color: var(--soft); }
+.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; margin: 28px 0 40px; padding: 0; list-style: none; }
+.features li { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
+.features p { margin: 0; }
+section { border-top: 2px solid var(--text); padding: 20px 0 44px; }
+.main-download { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 24px; margin: 16px 0 24px; }
+.button {
+  display: inline-block;
+  background: var(--button);
+  color: #fff;
+  font-weight: 650;
+  text-decoration: none;
+  padding: 13px 22px;
+  border-radius: 8px;
+  margin: 6px 12px 12px 0;
+}
+.button:hover { background: #a51d24; }
+.main-download ol { margin: 8px 0 0; padding-left: 22px; }
+table { width: 100%; border-collapse: collapse; margin: 14px 0; }
+th, td { text-align: left; padding: 11px 12px 11px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { font-size: 0.9rem; color: var(--soft); font-weight: 500; }
+tbody th { font-weight: 600; }
+tbody th span { display: block; font-weight: 400; font-size: 0.9rem; color: var(--soft); }
+td { width: 21%; white-space: nowrap; }
+@media (width <= 500px) { td { white-space: normal; } }
+footer { border-top: 1px solid var(--line); padding-top: 20px; font-size: 0.95rem; color: var(--soft); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>FreeTube with two added features</h1>
+    <p>The latest FreeTube development version, plus portable mode and touch zoom. Everything else is unchanged.</p>
+    <p class="soft" id="release">Unofficial builds, checked for updates every 2 days.</p>
+    <ul class="features">
+      <li>
+        <h3>Added: portable mode</h3>
+        <p>Settings, subscriptions, playlists and history stay in a <code>data</code> folder next to the app. Move the folder and everything comes with it.</p>
+      </li>
+      <li>
+        <h3>Added: touch zoom in full screen</h3>
+        <p>Pinch to zoom into a video up to 5x and drag to move around. The controls and subtitles stay in place.</p>
+      </li>
+    </ul>
+  </header>
+
+  <section id="windows">
+    <h2>Windows</h2>
+    <p class="soft">Windows 10 or later</p>
+    <div class="main-download">
+      <h3>Windows portable</h3>
+      <p>No installation. Portable mode is already on.</p>
+      <a class="button" href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-windows-x64-portable.zip">Download portable zip (x64)</a>
+      <ol>
+        <li>Extract the zip into a folder of your choice.</li>
+        <li>To bring your data from an installed FreeTube, close it and run <code>import-from-freetube.bat</code> once.</li>
+        <li>Start <code>FreeTube.exe</code>.</li>
+      </ol>
+      <p class="soft" style="margin:12px 0 0">To update, close FreeTube and extract the new zip over the old folder. Your data stays.</p>
+    </div>
+    <table>
+      <thead><tr><th scope="col">All Windows files</th><th scope="col">x64 (most PCs)</th><th scope="col">ARM64</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Portable zip</th><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-windows-x64-portable.zip">x64 zip</a></td><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-windows-arm64-portable.zip">ARM64 zip</a></td></tr>
+        <tr><th scope="row">Portable 7z<span>Same files, smaller download</span></th><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-windows-x64-portable.7z">x64 7z</a></td><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-windows-arm64-portable.7z">ARM64 7z</a></td></tr>
+        <tr><th scope="row">Single file<span>Needs a <code>portable.txt</code> next to it for portable mode</span></th><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-windows-x64-portable.exe">x64 exe</a></td><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-windows-arm64-portable.exe">ARM64 exe</a></td></tr>
+        <tr><th scope="row">Installer<span>Replaces an installed FreeTube and uses its data</span></th><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-windows-x64-setup.exe">x64 setup</a></td><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-windows-arm64-setup.exe">ARM64 setup</a></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="macos">
+    <h2>macOS</h2>
+    <p class="soft">macOS 13 or later. Not notarized, so allow it under System Settings, Privacy &amp; Security after the first start. These files can be slightly older than the others.</p>
+    <table>
+      <thead><tr><th scope="col">File</th><th scope="col">Apple silicon</th><th scope="col">Intel</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Disk image</th><td><a href="https://github.com/HattDroid/FreeTube/releases/download/macos/FreeTube-macos-arm64.dmg">ARM64 dmg</a></td><td><a href="https://github.com/HattDroid/FreeTube/releases/download/macos/FreeTube-macos-x64.dmg">x64 dmg</a></td></tr>
+        <tr><th scope="row">Zip</th><td><a href="https://github.com/HattDroid/FreeTube/releases/download/macos/FreeTube-macos-arm64.zip">ARM64 zip</a></td><td><a href="https://github.com/HattDroid/FreeTube/releases/download/macos/FreeTube-macos-x64.zip">x64 zip</a></td></tr>
+      </tbody>
+    </table>
+    <p>For portable mode, move <code>FreeTube.app</code> into its own folder and create an empty <code>portable.txt</code> next to it.</p>
+  </section>
+
+  <section id="linux">
+    <h2>Linux</h2>
+    <p class="soft">The portable zip and 7z have portable mode already on.</p>
+    <table>
+      <thead><tr><th scope="col">File</th><th scope="col">x64</th><th scope="col">ARM64</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Portable zip</th><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-linux-x64-portable.zip">x64 zip</a></td><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-linux-arm64-portable.zip">ARM64 zip</a></td></tr>
+        <tr><th scope="row">Portable 7z</th><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-linux-x64-portable.7z">x64 7z</a></td><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-linux-arm64-portable.7z">ARM64 7z</a></td></tr>
+        <tr><th scope="row">AppImage<span>Needs a <code>portable.txt</code> next to it for portable mode</span></th><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-linux-x64.AppImage">x64 AppImage</a></td><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-linux-arm64.AppImage">ARM64 AppImage</a></td></tr>
+        <tr><th scope="row">deb<span>Debian, Ubuntu, Mint</span></th><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-linux-x64.deb">x64 deb</a></td><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-linux-arm64.deb">ARM64 deb</a></td></tr>
+        <tr><th scope="row">rpm<span>Fedora, openSUSE</span></th><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-linux-x64.rpm">x64 rpm</a></td><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-linux-arm64.rpm">ARM64 rpm</a></td></tr>
+        <tr><th scope="row">pacman<span>Arch, Manjaro</span></th><td><a href="https://github.com/HattDroid/FreeTube/releases/latest/download/FreeTube-linux-x64.pacman">x64 pacman</a></td><td class="soft">Not available</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    <p>This is not an official FreeTube download and the FreeTube team doesn't support it. The original app is at <a href="https://github.com/FreeTubeApp/FreeTube">FreeTubeApp/FreeTube</a>.</p>
+    <p><a href="https://github.com/HattDroid/FreeTube/tree/development/portable/patches">Source of the two features</a>, <a href="https://github.com/HattDroid/FreeTube/releases">all releases</a>. Licensed under AGPL-3.0.</p>
+  </footer>
+</main>
+<script>
+// Only adds the date. The links work without it.
+fetch('https://api.github.com/repos/HattDroid/FreeTube/releases/latest')
+  .then((response) => response.ok ? response.json() : Promise.reject(new Error(response.status)))
+  .then((release) => {
+    const date = new Date(release.published_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+    document.getElementById('release').textContent = `Latest build: ${date}. Unofficial builds, checked for updates every 2 days.`
+  })
+  .catch(() => {})
+</script>
+</body>
+</html>

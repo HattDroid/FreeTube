@@ -1,0 +1,195 @@
+name: Portable build
+
+on:
+  schedule:
+    # Ready around 7:00 in Switzerland. Schedules are in UTC, so there is one for summer and one for winter time.
+    # The check job skips the wrong one and every second day.
+    - cron: '37 4 * * *'
+    - cron: '37 5 * * *'
+  workflow_dispatch:
+  push:
+    branches: [development]
+    paths:
+      - 'portable/**'
+      - '.github/workflows/portable-build.yml'
+
+permissions: {}
+
+concurrency:
+  group: portable-build
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      upstream: ${{ steps.check.outputs.upstream }}
+      tag: ${{ steps.check.outputs.tag }}
+      needed: ${{ steps.check.outputs.needed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check if a build is needed
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          case "$(TZ=Europe/Zurich date +%z)" in
+            +0200) current='37 4 * * *' ;;
+            *) current='37 5 * * *' ;;
+          esac
+          if [ -n "$SCHEDULE" ] && { [ "$SCHEDULE" != "$current" ] || [ $(( $(date +%s) / 86400 % 2 )) -ne 0 ]; }; then
+            echo "Not the right time"
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          upstream="$(git ls-remote https://github.com/FreeTubeApp/FreeTube refs/heads/development | cut -f1)"
+          test -n "$upstream"
+          # Changes to the website or readme don't need a new build
+          own="$(git ls-tree -r HEAD portable .github/workflows/portable-build.yml | sha1sum)"
+          tag="build-${upstream:0:9}-${own:0:7}"
+          tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+          if grep -qxF "$tag" <<< "$tags"; then needed=false; else needed=true; fi
+          {
+            echo "upstream=$upstream"
+            echo "tag=$tag"
+            echo "needed=$needed"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runtime: windows-x64, os: windows-latest, command: node _scripts/build.mjs x64 }
+          - { runtime: windows-arm64, os: windows-latest, command: node _scripts/build.mjs arm64 }
+          - { runtime: linux-x64, os: ubuntu-latest, command: node _scripts/build.mjs x64 }
+          - { runtime: linux-arm64, os: ubuntu-latest, command: node _scripts/build.mjs arm64 }
+    name: build (${{ matrix.runtime }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps: &build-steps
+      - name: Keep line endings unchanged
+        working-directory: .
+        run: git config --global core.autocrlf false
+
+      - name: Get the patches
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          path: fork
+          persist-credentials: false
+
+      - name: Get FreeTube
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          repository: FreeTubeApp/FreeTube
+          ref: ${{ needs.check.outputs.upstream }}
+          path: app
+          persist-credentials: false
+
+      - name: Apply the patches
+        run: |
+          for patch in ../fork/portable/patches/*.patch; do
+            echo "$patch"
+            git apply "$patch"
+          done
+          git status --short
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce #v7.2.0
+        with:
+          node-version: 24.x
+          package-manager-cache: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 #v6.1.1
+        with:
+          version: 11
+          cache: false
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run pack
+
+      - name: Install libarchive-tools
+        if: startsWith(matrix.runtime, 'linux')
+        run: |
+          sudo apt-get update
+          sudo apt-get -y install libarchive-tools
+
+      - run: ${{ matrix.command }}
+
+      - name: Collect the files
+        run: bash ../fork/portable/collect.sh "${{ matrix.runtime }}" build ../out
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
+        with:
+          name: ${{ matrix.runtime }}
+          path: out/*
+          compression-level: 0
+          retention-days: 1
+
+  # Separate from the others, as GitHub often has no free Mac for a long time
+  build-macos:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    strategy:
+      matrix:
+        include:
+          # The Intel machines are usually less busy, and can build for both architectures
+          - runtime: macos
+            os: macos-26-intel
+            command: pnpm exec electron-builder --config _scripts/ebuilder.config.mjs --mac dmg zip --x64 --arm64 --publish never
+    name: build (${{ matrix.runtime }})
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps: *build-steps
+
+  # Separate jobs, so that the builds never have write access to the repository
+  release:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions: &release-permissions
+      actions: read
+      contents: write
+    env: &release-env
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.check.outputs.tag }}
+      NOTES: Unofficial build of https://github.com/FreeTubeApp/FreeTube/commit/${{ needs.check.outputs.upstream }} with the patches from https://github.com/${{ github.repository }}/tree/${{ github.sha }}/portable/patches
+    steps:
+      - run: gh run download "$GITHUB_RUN_ID" --pattern 'windows-*' --pattern 'linux-*' --dir files
+      - run: |
+          gh release create "$TAG" files/*/* \
+            --target "$GITHUB_SHA" --latest \
+            --title "FreeTube with portable mode and touch zoom, $(TZ=Europe/Zurich date +%Y-%m-%d)" \
+            --notes "$NOTES"
+
+  # Has its own release, so that the website can always link to the last macOS build that worked
+  release-macos:
+    needs: [check, build-macos]
+    runs-on: ubuntu-latest
+    permissions: *release-permissions
+    env: *release-env
+    steps:
+      - run: gh run download "$GITHUB_RUN_ID" --name macos --dir files
+      - run: |
+          if ! gh release view macos > /dev/null 2>&1; then
+            gh release create macos --target "$GITHUB_SHA" --latest=false --title "macOS" --notes "$NOTES"
+          fi
+          gh release upload macos files/* --clobber
+          gh release edit macos --title "macOS, $(TZ=Europe/Zurich date +%Y-%m-%d)" --notes "$NOTES"

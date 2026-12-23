@@ -1,0 +1,149 @@
+From 6fe0b995446f50ce47409cd84f5f4a953c6542da Mon Sep 17 00:00:00 2001
+From: HattDroid <HattDroid@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 19:35:44 +0000
+Subject: [PATCH] Add portable mode
+
+Store all application data in a data folder next to the executable when a
+portable.txt file is present there. The AppImage, Windows portable and
+macOS app bundle locations are taken into account.
+
+Skip registering the freetube:// protocol and the Windows jump list tasks
+in portable mode, as both are stored outside of the portable folder.
+---
+ README.md            |  6 ++++++
+ src/main/index.js    | 31 +++++++++++++++++-----------
+ src/main/portable.js | 49 ++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 74 insertions(+), 12 deletions(-)
+ create mode 100644 src/main/portable.js
+
+diff --git a/README.md b/README.md
+index b84ddbff7..4302b3260 100644
+--- a/README.md
++++ b/README.md
+@@ -104,6 +104,12 @@ RedirectTube, doesn’t automatically open YouTube links in FreeTube (although t
+ 
+ * Flatpak on Flathub: [Download](https://flathub.org/apps/details/io.freetubeapp.FreeTube) and [Source Code](https://github.com/flathub/io.freetubeapp.FreeTube)
+ 
++#### Portable Mode
++Create an empty file called `portable.txt` next to the FreeTube executable (next to `FreeTube.app` on macOS, or next to the `.AppImage` file). FreeTube will then store its settings, history, playlists, subscriptions and cache in a `data` folder in the same location.
++
++> [!NOTE]
++> In portable mode FreeTube does not register itself as the handler for `freetube://` links, as that would change settings outside of the portable folder.
++
+ #### Automated Builds (Nightly / Weekly)
+ > [!WARNING]
+ > Use these builds at your own risk. These are pre-release versions and are only intended for people that want to test changes early and are willing to accept that things could break from one build to another. 
+diff --git a/src/main/index.js b/src/main/index.js
+index e11b6aff6..a50aacfeb 100644
+--- a/src/main/index.js
++++ b/src/main/index.js
+@@ -7,6 +7,9 @@ import {
+ import path from 'path'
+ import cp from 'child_process'
+ 
++// Must be imported before the datastores, as it changes the userData path in portable mode
++import { isPortable } from './portable'
++
+ import {
+   IpcChannels,
+   DBActions,
+@@ -275,7 +278,8 @@ function runApp() {
+     },
+   })
+ 
+-  if (process.platform === 'win32') {
++  // Windows stores the tasks in the user's profile, so skip them in portable mode
++  if (process.platform === 'win32' && !isPortable) {
+     app.setUserTasks([
+       {
+         program: process.execPath,
+@@ -322,17 +326,20 @@ function runApp() {
+ 
+   const PLAYER_CACHE_PATH = `${userDataPath}/player_cache`
+ 
+-  // See: https://stackoverflow.com/questions/45570589/electron-protocol-handler-not-working-on-windows
+-  // remove so we can register each time as we run the app.
+-  app.removeAsDefaultProtocolClient('freetube')
+-
+-  // If we are running a non-packaged version of the app && on windows
+-  if (process.env.NODE_ENV === 'development' && process.platform === 'win32') {
+-    // Set the path of electron.exe and your app.
+-    // These two additional parameters are only available on windows.
+-    app.setAsDefaultProtocolClient('freetube', process.execPath, [path.resolve(process.argv[1])])
+-  } else {
+-    app.setAsDefaultProtocolClient('freetube')
++  // Registering the protocol writes to the registry or the user's config folder, so skip it in portable mode
++  if (!isPortable) {
++    // See: https://stackoverflow.com/questions/45570589/electron-protocol-handler-not-working-on-windows
++    // remove so we can register each time as we run the app.
++    app.removeAsDefaultProtocolClient('freetube')
++
++    // If we are running a non-packaged version of the app && on windows
++    if (process.env.NODE_ENV === 'development' && process.platform === 'win32') {
++      // Set the path of electron.exe and your app.
++      // These two additional parameters are only available on windows.
++      app.setAsDefaultProtocolClient('freetube', process.execPath, [path.resolve(process.argv[1])])
++    } else {
++      app.setAsDefaultProtocolClient('freetube')
++    }
+   }
+ 
+   if (process.env.NODE_ENV !== 'development') {
+diff --git a/src/main/portable.js b/src/main/portable.js
+new file mode 100644
+index 000000000..b8bca4528
+--- /dev/null
++++ b/src/main/portable.js
+@@ -0,0 +1,49 @@
++import { app, dialog } from 'electron'
++import { accessSync, constants as fsConstants, existsSync, mkdirSync } from 'fs'
++import path from 'path'
++
++/**
++ * Returns the folder that the user sees the application in.
++ * The AppImage and Windows portable formats run from a temporary folder,
++ * so `process.execPath` cannot be used for those.
++ */
++function getAppFolder() {
++  const { APPIMAGE, PORTABLE_EXECUTABLE_DIR } = process.env
++
++  if (process.platform === 'linux' && APPIMAGE) {
++    return path.dirname(APPIMAGE)
++  }
++
++  if (process.platform === 'win32' && PORTABLE_EXECUTABLE_DIR) {
++    return PORTABLE_EXECUTABLE_DIR
++  }
++
++  if (process.platform === 'darwin') {
++    // FreeTube.app/Contents/MacOS/FreeTube -> the folder containing FreeTube.app
++    return path.resolve(path.dirname(process.execPath), '../../..')
++  }
++
++  return path.dirname(process.execPath)
++}
++
++const appFolder = getAppFolder()
++
++export const isPortable = existsSync(path.join(appFolder, 'portable.txt'))
++
++// This has to happen while this module is being loaded,
++// as the datastores read the userData path as soon as they are imported
++if (isPortable) {
++  const dataFolder = path.join(appFolder, 'data')
++
++  try {
++    mkdirSync(dataFolder, { recursive: true })
++    accessSync(dataFolder, fsConstants.W_OK)
++
++    app.setPath('userData', dataFolder)
++    app.setPath('sessionData', dataFolder)
++  } catch (error) {
++    // Never fall back to the default location, as that would write data outside of the portable folder
++    dialog.showErrorBox('FreeTube', `Portable mode is enabled but the data folder is not writable:\n${dataFolder}\n\n${error.message}`)
++    process.exit(1)
++  }
++}
+-- 
+2.53.0
+
