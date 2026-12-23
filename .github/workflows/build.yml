@@ -209,6 +209,23 @@ jobs:
         name: freetube-${{ steps.versionNumber.outputs.version }}-amd64.pacman
         path: build/freetube-${{ steps.versionNumber.outputs.version }}.pacman
 
+    # The installer is built from the same files, so this can only be added to the finished archives
+    - name: Enable portable mode in the Windows archives
+      if: startsWith(matrix.os, 'windows')
+      shell: bash
+      env:
+        VERSION: ${{ steps.versionNumber.outputs.version }}
+      run: |
+        touch portable.txt
+        for archive in "build/freetube-${VERSION}-win.zip" "build/freetube-${VERSION}-win.7z"; do
+          test -f "$archive"
+          7z a "$archive" portable.txt
+          # portable.txt only works next to FreeTube.exe, so check that both are at the top level
+          files="$(7z l -ba -slt "$archive" | tr -d '\r')"
+          grep -qx 'Path = FreeTube.exe' <<< "$files"
+          grep -qx 'Path = portable.txt' <<< "$files"
+        done
+
     - name: Upload Windows x64 .exe Artifact
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
       if: startsWith(matrix.os, 'windows') && startsWith(matrix.runtime, 'win-x64')
