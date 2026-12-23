@@ -1,0 +1,128 @@
+name: Portable build
+
+on:
+  schedule:
+    - cron: '17 3 */2 * *'
+  workflow_dispatch:
+  push:
+    branches: [auto-build]
+
+permissions: {}
+
+concurrency:
+  group: portable-build
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      upstream: ${{ steps.check.outputs.upstream }}
+      tag: ${{ steps.check.outputs.tag }}
+      needed: ${{ steps.check.outputs.needed }}
+    steps:
+      - name: Check if this version was already built
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          upstream="$(git ls-remote https://github.com/FreeTubeApp/FreeTube refs/heads/development | cut -f1)"
+          test -n "$upstream"
+          tag="build-${upstream:0:9}-${GITHUB_SHA:0:7}"
+          tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
+          if grep -qxF "$tag" <<< "$tags"; then needed=false; else needed=true; fi
+          {
+            echo "upstream=$upstream"
+            echo "tag=$tag"
+            echo "needed=$needed"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+        working-directory: app
+    steps:
+      - name: Keep line endings unchanged
+        working-directory: .
+        run: git config --global core.autocrlf false
+
+      - name: Get the patches
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          path: fork
+          persist-credentials: false
+
+      - name: Get FreeTube
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          repository: FreeTubeApp/FreeTube
+          ref: ${{ needs.check.outputs.upstream }}
+          path: app
+          persist-credentials: false
+
+      - name: Apply the patches
+        run: |
+          for patch in ../fork/patches/*.patch; do
+            echo "$patch"
+            git apply "$patch"
+          done
+          git status --short
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce #v7.2.0
+        with:
+          node-version: 24.x
+          package-manager-cache: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 #v6.1.1
+        with:
+          version: 11
+          cache: false
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run pack
+      - run: pnpm exec electron-builder --config _scripts/ebuilder.config.mjs --win zip --x64 --publish never
+
+      - name: Add the portable files
+        run: |
+          zip=../FreeTube-portable-win-x64.zip
+          mv build/*-win.zip "$zip"
+          touch portable.txt
+          cp ../fork/import-from-freetube.bat .
+          7z a "$zip" portable.txt import-from-freetube.bat
+          files="$(7z l -ba -slt "$zip" | tr -d '\r')"
+          for file in FreeTube.exe portable.txt import-from-freetube.bat; do
+            grep -qxF "Path = $file" <<< "$files"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
+        with:
+          name: portable
+          path: FreeTube-portable-win-x64.zip
+          retention-days: 3
+
+  # Separate job, so that the build itself never has write access to the repository
+  release:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      UPSTREAM: ${{ needs.check.outputs.upstream }}
+      TAG: ${{ needs.check.outputs.tag }}
+    steps:
+      - run: gh run download "$GITHUB_RUN_ID" --name portable
+      - run: |
+          gh release create "$TAG" FreeTube-portable-win-x64.zip \
+            --target "$GITHUB_SHA" --latest \
+            --title "FreeTube portable $(date -u +%Y-%m-%d)" \
+            --notes "Built from https://github.com/FreeTubeApp/FreeTube/commit/$UPSTREAM"

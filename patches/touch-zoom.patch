@@ -1,0 +1,313 @@
+From 8bbc6e4133d699eed2e7e09e5ce243c193f4f7a2 Mon Sep 17 00:00:00 2001
+From: HattDroid <HattDroid@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 21:02:32 +0000
+Subject: [PATCH] Add pinch to zoom in full screen
+
+Allow zooming into the video with two fingers and moving it with one
+finger while the player is in full screen on touch screens.
+
+Only the video element is transformed, so the controls and subtitles stay
+in place. The touch listeners are only active in full screen.
+---
+ .../FtShakaVideoPlayer/FtShakaVideoPlayer.css |   5 +
+ .../FtShakaVideoPlayer/FtShakaVideoPlayer.vue |  18 ++
+ src/renderer/helpers/player/touchZoom.js      | 221 ++++++++++++++++++
+ 3 files changed, 244 insertions(+)
+ create mode 100644 src/renderer/helpers/player/touchZoom.js
+
+diff --git a/src/renderer/components/FtShakaVideoPlayer/FtShakaVideoPlayer.css b/src/renderer/components/FtShakaVideoPlayer/FtShakaVideoPlayer.css
+index c427e6202..3db4f13ff 100644
+--- a/src/renderer/components/FtShakaVideoPlayer/FtShakaVideoPlayer.css
++++ b/src/renderer/components/FtShakaVideoPlayer/FtShakaVideoPlayer.css
+@@ -217,6 +217,11 @@
+   display: none;
+ }
+ 
++/* touch gestures are handled in touchZoom.js */
++.ftVideoPlayer:fullscreen {
++  touch-action: none;
++}
++
+ .fullWindow {
+   position: absolute !important;
+   max-width: initial !important;
+diff --git a/src/renderer/components/FtShakaVideoPlayer/FtShakaVideoPlayer.vue b/src/renderer/components/FtShakaVideoPlayer/FtShakaVideoPlayer.vue
+index b1c05e068..2cd0cf764 100644
+--- a/src/renderer/components/FtShakaVideoPlayer/FtShakaVideoPlayer.vue
++++ b/src/renderer/components/FtShakaVideoPlayer/FtShakaVideoPlayer.vue
+@@ -168,6 +168,7 @@ import {
+ } from '../../helpers/utils.js'
+ import { MANIFEST_TYPE_SABR } from '../../helpers/player/SabrManifestParser.js'
+ import { setupSabrScheme } from '../../helpers/player/SabrSchemePlugin.js'
++import { setupTouchZoom } from '../../helpers/player/touchZoom.js'
+ 
+ const props = defineProps({
+   format: {
+@@ -2693,6 +2694,17 @@ function fullscreenChangeHandler() {
+   nextTick(showOverlayControls)
+ }
+ 
++/** @type {(() => void) | null} */
++let cleanUpTouchZoom = null
++
++function handleTouchZoomEnd() {
++  // shaka-player doesn't see the end of the gesture, so let its listener on the container know,
++  // to make sure that visible controls get hidden again
++  if (ui?.getControls()?.isOpaque()) {
++    container.value.dispatchEvent(new Event('touchend'))
++  }
++}
++
+ window.addEventListener('online', onlineHandler)
+ window.addEventListener('offline', offlineHandler)
+ 
+@@ -2797,6 +2809,9 @@ onMounted(async () => {
+   document.addEventListener('keydown', keyboardShortcutHandler)
+   document.addEventListener('fullscreenchange', fullscreenChangeHandler)
+ 
++  // dragging already moves the camera in VR videos
++  cleanUpTouchZoom = setupTouchZoom(container.value, videoElement, () => !useVrMode.value, handleTouchZoomEnd)
++
+   player.addEventListener('loading', () => {
+     hasLoaded.value = false
+   })
+@@ -3205,6 +3220,9 @@ onBeforeUnmount(() => {
+   document.removeEventListener('keydown', keyboardShortcutHandler)
+   document.removeEventListener('fullscreenchange', fullscreenChangeHandler)
+ 
++  cleanUpTouchZoom?.()
++  cleanUpTouchZoom = null
++
+   if (containerResizeObserver) {
+     containerResizeObserver.disconnect()
+     containerResizeObserver = null
+diff --git a/src/renderer/helpers/player/touchZoom.js b/src/renderer/helpers/player/touchZoom.js
+new file mode 100644
+index 000000000..8fe132f1d
+--- /dev/null
++++ b/src/renderer/helpers/player/touchZoom.js
+@@ -0,0 +1,221 @@
++const MAX_SCALE = 5
++
++// Zoom levels below this snap back to the original size when the fingers are lifted
++const SNAP_SCALE = 1.05
++
++// Distance in pixels that a finger has to move before a tap turns into a pan
++const PAN_THRESHOLD = 10
++
++// On Windows, Chromium puts videos in a hardware overlay, which is as large as the whole zoomed picture
++// (9600x5400 for 5x on a 1080p screen) and gets recreated every time the zoom level changes.
++// It only does that for videos that aren't rotated, so rotate it by an invisible amount (less than a pixel).
++const DISABLE_OVERLAY = 'rotate(0.00001rad)'
++
++/**
++ * Adds pinch to zoom and drag to pan to the video while the player is in full screen.
++ * Taps are left alone, so that the shaka-player touch controls keep working while zoomed in.
++ * @param {HTMLElement} container
++ * @param {HTMLVideoElement} video
++ * @param {() => boolean} isAllowed
++ * @param {() => void} onGestureEnd
++ * @returns {() => void} clean up function
++ */
++export function setupTouchZoom(container, video, isAllowed, onGestureEnd) {
++  let scale = 1
++  let x = 0
++  let y = 0
++
++  // cached, as reading the window size can force a layout
++  let width = 0
++  let height = 0
++
++  let last = { x: 0, y: 0, distance: 0 }
++
++  // `tracking` is a touch that might turn into a gesture, `active` is an ongoing pinch or pan
++  let tracking = false
++  let active = false
++
++  /** @type {AbortController | null} */
++  let listeners = null
++
++  /**
++   * @param {number} value
++   * @param {number} min
++   * @param {number} max
++   */
++  function clamp(value, min, max) {
++    return Math.min(Math.max(value, min), max)
++  }
++
++  function applyTransform() {
++    if (scale === 1) {
++      x = 0
++      y = 0
++      video.style.transform = ''
++      return
++    }
++
++    // Use the size of the picture without the black bars, so that it can't be moved off the screen
++    const aspectRatio = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : width / height
++    const maxX = Math.max(0, (Math.min(width, height * aspectRatio) * scale - width) / 2)
++    const maxY = Math.max(0, (Math.min(height, width / aspectRatio) * scale - height) / 2)
++
++    x = clamp(x, -maxX, maxX)
++    y = clamp(y, -maxY, maxY)
++
++    video.style.transform = `translate(${x}px, ${y}px) scale(${scale}) ${DISABLE_OVERLAY}`
++  }
++
++  function handleResize() {
++    width = window.innerWidth
++    height = window.innerHeight
++    applyTransform()
++  }
++
++  /**
++   * Returns the midpoint of the fingers, relative to the center of the screen, and the distance between them
++   * @param {TouchList} touches
++   */
++  function readTouches([first, second = first]) {
++    return {
++      x: (first.clientX + second.clientX - width) / 2,
++      y: (first.clientY + second.clientY - height) / 2,
++      distance: Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY)
++    }
++  }
++
++  /**
++   * Stops shaka-player and the browser from handling the event
++   * @param {TouchEvent} event
++   */
++  function consume(event) {
++    event.stopPropagation()
++
++    if (event.cancelable) {
++      event.preventDefault()
++    }
++  }
++
++  /**
++   * @param {TouchEvent} event
++   */
++  function handleTouchStart(event) {
++    if (event.touches.length === 1) {
++      active = false
++      // don't interfere with the seek bar, buttons and menus
++      tracking = isAllowed() && !event.target.closest('.shaka-no-propagation')
++    }
++
++    if (!tracking) {
++      return
++    }
++
++    last = readTouches(event.touches)
++
++    if (event.touches.length > 1) {
++      active = true
++      consume(event)
++    }
++  }
++
++  /**
++   * @param {TouchEvent} event
++   */
++  function handleTouchMove(event) {
++    if (!tracking || (!active && scale === 1)) {
++      return
++    }
++
++    consume(event)
++
++    const current = readTouches(event.touches)
++
++    if (!active) {
++      if (Math.hypot(current.x - last.x, current.y - last.y) >= PAN_THRESHOLD) {
++        // start from here, so that the video doesn't jump by the threshold distance
++        active = true
++        last = current
++      }
++      return
++    }
++
++    let ratio = 1
++
++    if (last.distance > 0 && current.distance > 0) {
++      const newScale = clamp(scale * current.distance / last.distance, 1, MAX_SCALE)
++      ratio = newScale / scale
++      scale = newScale
++    }
++
++    // keep the point between the fingers in the same place on the video
++    x = current.x - (last.x - x) * ratio
++    y = current.y - (last.y - y) * ratio
++    last = current
++
++    applyTransform()
++  }
++
++  /**
++   * @param {TouchEvent} event
++   */
++  function handleTouchEnd(event) {
++    if (!tracking) {
++      return
++    }
++
++    if (active) {
++      consume(event)
++    }
++
++    if (event.touches.length > 0) {
++      // continue with the remaining fingers
++      last = readTouches(event.touches)
++      return
++    }
++
++    tracking = false
++
++    if (active) {
++      active = false
++
++      if (scale < SNAP_SCALE) {
++        scale = 1
++        applyTransform()
++      }
++
++      onGestureEnd()
++    }
++  }
++
++  function handleFullscreenChange() {
++    listeners?.abort()
++    listeners = null
++
++    tracking = false
++    active = false
++    scale = 1
++    handleResize()
++
++    // Only listen in full screen, so that there is no cost and no effect on page scrolling otherwise
++    if (document.fullscreenElement === container) {
++      listeners = new AbortController()
++
++      // Capture the events, as shaka-player stops some of them from bubbling up to the container
++      const options = { capture: true, passive: false, signal: listeners.signal }
++
++      container.addEventListener('touchstart', handleTouchStart, options)
++      container.addEventListener('touchmove', handleTouchMove, options)
++      container.addEventListener('touchend', handleTouchEnd, options)
++      container.addEventListener('touchcancel', handleTouchEnd, options)
++      window.addEventListener('resize', handleResize, options)
++    }
++  }
++
++  document.addEventListener('fullscreenchange', handleFullscreenChange)
++  handleFullscreenChange()
++
++  return () => {
++    document.removeEventListener('fullscreenchange', handleFullscreenChange)
++    listeners?.abort()
++  }
++}
+-- 
+2.53.0
+
