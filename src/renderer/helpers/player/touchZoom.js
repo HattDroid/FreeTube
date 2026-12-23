@@ -6,6 +6,10 @@ const SNAP_SCALE = 1.05
 // Distance in pixels that a finger has to move before a tap turns into a pan
 const PAN_THRESHOLD = 10
 
+// The browser animates between touch events, which hides late ones and touch screens that are slower than the display.
+// Has to be short, so that the video doesn't visibly lag behind the fingers
+const SMOOTHING = 'transform 50ms linear'
+
 /**
  * Adds pinch to zoom and drag to pan to the video while the player is in full screen.
  * Only the video element is transformed, so the controls and subtitles keep their size and position.
@@ -21,6 +25,10 @@ export function setupTouchZoom(container, video, isAllowed, onGestureEnd) {
   let scale = 1
   let x = 0
   let y = 0
+
+  // cached, as reading the window size can force a layout, which is too expensive to do while the fingers are moving
+  let width = 0
+  let height = 0
 
   // midpoint of the fingers (relative to the center of the screen) and the distance between them
   let lastX = 0
@@ -39,6 +47,16 @@ export function setupTouchZoom(container, video, isAllowed, onGestureEnd) {
     return Math.min(Math.max(value, -limit), limit)
   }
 
+  function updateSize() {
+    width = window.innerWidth
+    height = window.innerHeight
+  }
+
+  function handleResize() {
+    updateSize()
+    applyTransform()
+  }
+
   function applyTransform() {
     if (scale === 1) {
       x = 0
@@ -46,9 +64,6 @@ export function setupTouchZoom(container, video, isAllowed, onGestureEnd) {
       video.style.transform = ''
       return
     }
-
-    const width = window.innerWidth
-    const height = window.innerHeight
 
     // Use the size of the picture without the black bars, so that it can't be moved off the screen
     const aspectRatio = video.videoWidth > 0 ? video.videoWidth / video.videoHeight : width / height
@@ -69,8 +84,8 @@ export function setupTouchZoom(container, video, isAllowed, onGestureEnd) {
     const second = touches[1] ?? first
 
     return {
-      midX: (first.clientX + second.clientX - window.innerWidth) / 2,
-      midY: (first.clientY + second.clientY - window.innerHeight) / 2,
+      midX: (first.clientX + second.clientX - width) / 2,
+      midY: (first.clientY + second.clientY - height) / 2,
       distance: Math.hypot(first.clientX - second.clientX, first.clientY - second.clientY)
     }
   }
@@ -112,6 +127,7 @@ export function setupTouchZoom(container, video, isAllowed, onGestureEnd) {
       return
     }
 
+    updateSize()
     updateStartingPoint(event.touches)
 
     if (event.touches.length > 1) {
@@ -202,7 +218,7 @@ export function setupTouchZoom(container, video, isAllowed, onGestureEnd) {
     container.removeEventListener('touchmove', handleTouchMove, true)
     container.removeEventListener('touchend', handleTouchEnd, true)
     container.removeEventListener('touchcancel', handleTouchEnd, true)
-    window.removeEventListener('resize', applyTransform)
+    window.removeEventListener('resize', handleResize)
   }
 
   function handleFullscreenChange() {
@@ -211,6 +227,7 @@ export function setupTouchZoom(container, video, isAllowed, onGestureEnd) {
     tracking = false
     active = false
     scale = 1
+    video.style.transition = ''
     applyTransform()
 
     // Only listen in full screen, so that there is no cost and no effect on page scrolling otherwise
@@ -222,7 +239,8 @@ export function setupTouchZoom(container, video, isAllowed, onGestureEnd) {
       container.addEventListener('touchmove', handleTouchMove, options)
       container.addEventListener('touchend', handleTouchEnd, options)
       container.addEventListener('touchcancel', handleTouchEnd, options)
-      window.addEventListener('resize', applyTransform)
+      window.addEventListener('resize', handleResize)
+      video.style.transition = SMOOTHING
     }
   }
 
