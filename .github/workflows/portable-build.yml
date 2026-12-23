@@ -17,6 +17,8 @@ permissions: {}
 
 concurrency:
   group: portable-build
+  # A new push replaces a build that is still running
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   check:
@@ -74,6 +76,7 @@ jobs:
           - { runtime: linux-arm64, os: ubuntu-latest, command: node _scripts/build.mjs arm64 }
     name: build (${{ matrix.runtime }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     permissions:
       contents: read
     defaults:
@@ -145,12 +148,13 @@ jobs:
     strategy:
       matrix:
         include:
-          # The Intel machines are usually less busy, and can build for both architectures
+          # Can build for both architectures. On the Intel machines the build got stuck
           - runtime: macos
-            os: macos-26-intel
+            os: macos-latest
             command: pnpm exec electron-builder --config _scripts/ebuilder.config.mjs --mac dmg zip --x64 --arm64 --publish never
     name: build (${{ matrix.runtime }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     permissions:
       contents: read
     defaults:
