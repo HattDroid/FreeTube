@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Gives the build files fixed names, so that the links on the website always point to the latest release.
+# Usage: collect.sh RUNTIME BUILD_FOLDER OUTPUT_FOLDER
+set -euo pipefail
+
+runtime=$1
+build=$2
+out=$3
+here=$(cd "$(dirname "$0")" && pwd)
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
+
+# take PATTERN NAME: there has to be exactly one match
+take() {
+  local matches=() match
+  while IFS= read -r match; do matches+=("$match"); done < <(compgen -G "$build/$1")
+  if [ "${#matches[@]}" -ne 1 ]; then
+    echo "Expected one file for $1, found ${#matches[@]}" >&2
+    ls -R "$build" | head -100 >&2
+    exit 1
+  fi
+  mv "${matches[0]}" "$out/$2"
+}
+
+# make_portable ARCHIVE EXECUTABLE [FILES...]: adds portable.txt and FILES next to the executable
+make_portable() {
+  local archive="$out/$1" executable=$2 path folder temp
+  shift 2
+  path=$(7z l -ba -slt "$archive" | tr -d '\r' | tr '\\' '/' | sed -n 's/^Path = //p' | grep -xE "([^/]+/)?$executable")
+  folder=$(dirname "$path")
+  temp=$(mktemp -d)
+  mkdir -p "$temp/$folder"
+  touch "$temp/$folder/portable.txt"
+  for file in "$@"; do cp "$file" "$temp/$folder/"; done
+  (cd "$temp" && 7z a "$archive" ./* > /dev/null)
+  7z l -ba -slt "$archive" | tr -d '\r' | tr '\\' '/' | sed -n 's/^Path = //p' | sed 's|^\./||' > "$temp/list"
+  grep -qxF "${path%"$executable"}portable.txt" "$temp/list"
+  echo "portable: $archive"
+}
+
+case $runtime in
+  windows-x64) suffix= ;;
+  windows-arm64) suffix=-arm64 ;;
+  linux-x64) suffix= deb=amd64 rpm=x86_64 ;;
+  linux-arm64) suffix=-arm64 deb=arm64 rpm=aarch64 ;;
+  macos) ;;
+  *) echo "Unknown runtime: $runtime" >&2; exit 1 ;;
+esac
+
+case $runtime in
+  windows-*)
+    take "freetube Setup *.exe" "FreeTube-$runtime-setup.exe"
+    take "freetube [0-9]*.exe" "FreeTube-$runtime-portable.exe"
+    for type in zip 7z; do
+      take "freetube-*[0-9]$suffix-win.$type" "FreeTube-$runtime-portable.$type"
+      make_portable "FreeTube-$runtime-portable.$type" FreeTube.exe "$here/import-from-freetube.bat"
+    done
+    ;;
+  linux-*)
+    take "FreeTube-*[0-9]$suffix.AppImage" "FreeTube-$runtime.AppImage"
+    take "freetube_*_$deb.deb" "FreeTube-$runtime.deb"
+    take "freetube-*.$rpm.rpm" "FreeTube-$runtime.rpm"
+    if [ "$runtime" = linux-x64 ]; then
+      take "freetube-*.pacman" "FreeTube-$runtime.pacman"
+    fi
+    for type in zip 7z; do
+      take "freetube-*[0-9]$suffix.$type" "FreeTube-$runtime-portable.$type"
+      make_portable "FreeTube-$runtime-portable.$type" freetube
+    done
+    ;;
+  macos)
+    # No portable.txt here: macOS runs downloaded apps from a read-only location until they are moved
+    take "x64/freetube-*.dmg" "FreeTube-macos-x64.dmg"
+    take "arm64/freetube-*.dmg" "FreeTube-macos-arm64.dmg"
+    for type in zip 7z; do
+      take "x64/freetube-*-mac.$type" "FreeTube-macos-x64.$type"
+      take "arm64/freetube-*-mac.$type" "FreeTube-macos-arm64.$type"
+    done
+    ;;
+esac
+
+ls -l "$out"

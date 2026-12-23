@@ -1,10 +1,10 @@
-# FreeTube portable builds
+# FreeTube with portable mode and touch zoom
 
-Builds the latest FreeTube development code for Windows x64 every 2 days, with these patches:
+Unofficial builds of the latest FreeTube development code with two added features:
 
-- `portable-mode.patch`: keeps all data in a `data` folder next to `FreeTube.exe`
-- `touch-zoom.patch`: pinch to zoom in full screen
+- **Portable mode** (`patches/portable-mode.patch`): keeps all data in a `data` folder next to the app when there is a `portable.txt` file
+- **Touch zoom** (`patches/touch-zoom.patch`): pinch to zoom in full screen
 
-Download the zip from the Releases page. To update, close FreeTube and extract the new zip over the old folder.
+Downloads: https://hattdroid.github.io/FreeTube/
 
-To import data from an installed FreeTube, run `import-from-freetube.bat` once.
+A new version is built every 2 days around 7:00 Swiss time, if FreeTube or the patches changed.

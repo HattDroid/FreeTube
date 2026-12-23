@@ -1,16 +1,24 @@
-name: Portable build
+name: Build
 
 on:
   schedule:
-    - cron: '17 3 */2 * *'
+    # Ready around 7:00 in Switzerland. Schedules are in UTC, so there is one for summer and one for winter time.
+    # The check job skips the wrong one and every second day.
+    - cron: '37 4 * * *'
+    - cron: '37 5 * * *'
   workflow_dispatch:
   push:
     branches: [auto-build]
+    paths:
+      - 'patches/**'
+      - '.github/workflows/build.yml'
+      - 'collect.sh'
+      - 'import-from-freetube.bat'
 
 permissions: {}
 
 concurrency:
-  group: portable-build
+  group: build
 
 jobs:
   check:
@@ -22,14 +30,31 @@ jobs:
       tag: ${{ steps.check.outputs.tag }}
       needed: ${{ steps.check.outputs.needed }}
     steps:
-      - name: Check if this version was already built
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check if a build is needed
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
+          SCHEDULE: ${{ github.event.schedule }}
         run: |
+          case "$(TZ=Europe/Zurich date +%z)" in
+            +0200) current='37 4 * * *' ;;
+            *) current='37 5 * * *' ;;
+          esac
+          if [ -n "$SCHEDULE" ] && { [ "$SCHEDULE" != "$current" ] || [ $(( $(date +%s) / 86400 % 2 )) -ne 0 ]; }; then
+            echo "Not the right time"
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
           upstream="$(git ls-remote https://github.com/FreeTubeApp/FreeTube refs/heads/development | cut -f1)"
           test -n "$upstream"
-          tag="build-${upstream:0:9}-${GITHUB_SHA:0:7}"
+          # Changes to the website or readme don't need a new build
+          own="$(git ls-tree -r HEAD patches .github collect.sh import-from-freetube.bat | sha1sum)"
+          tag="build-${upstream:0:9}-${own:0:7}"
           tags="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')"
           if grep -qxF "$tag" <<< "$tags"; then needed=false; else needed=true; fi
           {
@@ -41,7 +66,16 @@ jobs:
   build:
     needs: check
     if: needs.check.outputs.needed == 'true'
-    runs-on: windows-latest
+    strategy:
+      matrix:
+        include:
+          - { runtime: windows-x64, os: windows-latest, arch: x64 }
+          - { runtime: windows-arm64, os: windows-latest, arch: arm64 }
+          - { runtime: linux-x64, os: ubuntu-latest, arch: x64 }
+          - { runtime: linux-arm64, os: ubuntu-latest, arch: arm64 }
+          - { runtime: macos, os: macos-latest, arch: x64 arm64 }
+    name: build (${{ matrix.runtime }})
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: read
     defaults:
@@ -87,25 +121,24 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm run pack
-      - run: pnpm exec electron-builder --config _scripts/ebuilder.config.mjs --win zip --x64 --publish never
 
-      - name: Add the portable files
+      - name: Install libarchive-tools
+        if: startsWith(matrix.runtime, 'linux')
         run: |
-          zip=../FreeTube-portable-win-x64.zip
-          mv build/*-win.zip "$zip"
-          touch portable.txt
-          cp ../fork/import-from-freetube.bat .
-          7z a "$zip" portable.txt import-from-freetube.bat
-          files="$(7z l -ba -slt "$zip" | tr -d '\r')"
-          for file in FreeTube.exe portable.txt import-from-freetube.bat; do
-            grep -qxF "Path = $file" <<< "$files"
-          done
+          sudo apt-get update
+          sudo apt-get -y install libarchive-tools
+
+      - run: node _scripts/build.mjs ${{ matrix.arch }}
+
+      - name: Collect the files
+        run: bash ../fork/collect.sh "${{ matrix.runtime }}" build ../out
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 #v7.0.2
         with:
-          name: portable
-          path: FreeTube-portable-win-x64.zip
-          retention-days: 3
+          name: ${{ matrix.runtime }}
+          path: out/*
+          compression-level: 0
+          retention-days: 1
 
   # Separate job, so that the build itself never has write access to the repository
   release:
@@ -120,9 +153,9 @@ jobs:
       UPSTREAM: ${{ needs.check.outputs.upstream }}
       TAG: ${{ needs.check.outputs.tag }}
     steps:
-      - run: gh run download "$GITHUB_RUN_ID" --name portable
+      - run: gh run download "$GITHUB_RUN_ID" --dir files
       - run: |
-          gh release create "$TAG" FreeTube-portable-win-x64.zip \
+          gh release create "$TAG" files/*/* \
             --target "$GITHUB_SHA" --latest \
-            --title "FreeTube portable $(date -u +%Y-%m-%d)" \
-            --notes "Built from https://github.com/FreeTubeApp/FreeTube/commit/$UPSTREAM"
+            --title "FreeTube with portable mode and touch zoom, $(TZ=Europe/Zurich date +%Y-%m-%d)" \
+            --notes "Unofficial build of https://github.com/FreeTubeApp/FreeTube/commit/$UPSTREAM with the patches from https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA/patches"
