@@ -1,4 +1,4 @@
-const MAX_SCALE = 8
+const MAX_SCALE = 5
 
 // Zoom levels below this snap back to the original size when the fingers are lifted
 const SNAP_SCALE = 1.05
@@ -7,7 +7,7 @@ const SNAP_SCALE = 1.05
 const PAN_THRESHOLD = 10
 
 // On Windows, Chromium puts videos in a hardware overlay, which is as large as the whole zoomed picture
-// (15360x8640 for 8x on a 1080p screen) and gets recreated every time the zoom level changes.
+// (9600x5400 for 5x on a 1080p screen) and gets recreated every time the zoom level changes.
 // It only does that for videos that aren't rotated, so rotate it by an invisible amount (less than a pixel).
 // The video is then drawn like the rest of the page, where only the visible part has to be rendered.
 const DISABLE_OVERLAY = 'rotate(0.00001rad)'
