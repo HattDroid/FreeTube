@@ -2,7 +2,8 @@
 # Gives the build files fixed names, so that the links on the website always point to the latest release.
 # Usage: collect.sh RUNTIME BUILD_FOLDER OUTPUT_FOLDER
 set -Eeuo pipefail
-shopt -s nullglob
+# The names start with FreeTube on Windows and freetube on Linux
+shopt -s nullglob nocaseglob
 
 log=$(mktemp)
 

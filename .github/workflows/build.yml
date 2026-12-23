@@ -144,6 +144,8 @@ jobs:
   # Separate job, so that the build itself never has write access to the repository
   release:
     needs: [check, build]
+    # GitHub sometimes has no free Mac. That must not block Windows and Linux, which are checked below
+    if: always() && needs.check.outputs.needed == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -151,12 +153,30 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      UPSTREAM: ${{ needs.check.outputs.upstream }}
       TAG: ${{ needs.check.outputs.tag }}
+      NOTES: Unofficial build of https://github.com/FreeTubeApp/FreeTube/commit/${{ needs.check.outputs.upstream }} with the patches from https://github.com/${{ github.repository }}/tree/${{ github.sha }}/patches
     steps:
       - run: gh run download "$GITHUB_RUN_ID" --dir files
-      - run: |
-          gh release create "$TAG" files/*/* \
+
+      - name: Publish Windows and Linux
+        run: |
+          for runtime in windows-x64 windows-arm64 linux-x64 linux-arm64; do
+            test -d "files/$runtime" || { echo "::error::No files for $runtime"; exit 1; }
+          done
+          gh release create "$TAG" files/windows-*/* files/linux-*/* \
             --target "$GITHUB_SHA" --latest \
             --title "FreeTube with portable mode and touch zoom, $(TZ=Europe/Zurich date +%Y-%m-%d)" \
-            --notes "Unofficial build of https://github.com/FreeTubeApp/FreeTube/commit/$UPSTREAM with the patches from https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_SHA/patches"
+            --notes "$NOTES"
+
+      # Has its own release, so that the website can always link to the last macOS build that worked
+      - name: Publish macOS
+        run: |
+          if [ ! -d files/macos ]; then
+            echo "::warning::No macOS files this time, keeping the previous ones"
+            exit 0
+          fi
+          if ! gh release view macos > /dev/null 2>&1; then
+            gh release create macos --target "$GITHUB_SHA" --latest=false --title "macOS" --notes "$NOTES"
+          fi
+          gh release upload macos files/macos/* --clobber
+          gh release edit macos --title "macOS, $(TZ=Europe/Zurich date +%Y-%m-%d)" --notes "$NOTES"
